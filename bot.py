@@ -10,7 +10,7 @@ from telegram import (
 from telegram.ext import (
     Application, CommandHandler, CallbackQueryHandler,
     MessageHandler, ChatJoinRequestHandler, ChatMemberHandler,
-    filters, ContextTypes
+    ChannelPostHandler, filters, ContextTypes
 )
 from database import (
     init_db, add_user, get_all_users,
@@ -254,24 +254,29 @@ async def delete_links(update: Update, context: ContextTypes.DEFAULT_TYPE):
             logger.error(f"Delete link error: {e}")
 
 
-# ==================== ADD "MORE USEFUL CHANNELS" BUTTON ====================
+# ==================== ADD BUTTON FUNCTION ====================
 
 async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    msg = update.effective_message
+    logger.info(f"🔔 New Post Detected in {update.effective_chat.type}")
+    
+    # Channel posts update.channel_post mein aate hain, group messages update.message mein
+    msg = update.channel_post or update.message
     if not msg:
         return
 
-    # Prevent loop
+    # Bot ke khud ke message par reply na kare (loop se bachne ke liye)
     if msg.from_user and msg.from_user.id == context.bot.id:
         return
 
     chat_type = update.effective_chat.type
 
+    # Group mein sirf Admin ke post par button lagayein
     if chat_type in ("group", "supergroup"):
-        if not msg.from_user:
-            return
-        if not await is_chat_admin(context, msg.chat_id, msg.from_user.id):
-            return
+        if msg.from_user:
+            if not await is_chat_admin(context, msg.chat_id, msg.from_user.id):
+                return
+        else:
+            return # Anonymous admin ya channel message par skip karein agar zaroorat ho
 
     keyboard = [[InlineKeyboardButton(
         "📢 More Useful Channels or Groups",
@@ -279,13 +284,15 @@ async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE)
     )]]
     
     try:
+        # \u200b ek invisible character hai jisse text nahi dikhega, sirf button dikhega
         await context.bot.send_message(
             chat_id=msg.chat_id,
-            text="\u200b", # Invisible character
+            text="\u200b", 
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
+        logger.info(f"✅ Button successfully posted in chat {msg.chat_id}")
     except Exception as e:
-        logger.error(f"Add button error: {e}")
+        logger.error(f"❌ Button post karne mein error: {e}")
 
 
 async def show_more_channels(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -557,8 +564,14 @@ def main():
     app.add_handler(ChatJoinRequestHandler(handle_join_request))
     app.add_handler(ChatMemberHandler(on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER))
 
-    # Post & Group Handlers
-    app.add_handler(MessageHandler(filters.ChatType.CHANNEL & ~filters.COMMAND, add_button_to_post))
+    # ==========================================
+    # CRITICAL FIX: Channel vs Group Handlers
+    # ==========================================
+    
+    # 1. Dedicated Handler for Channels
+    app.add_handler(ChannelPostHandler(add_button_to_post))
+
+    # 2. Handler for Groups
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.COMMAND, add_button_to_post))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & (filters.TEXT | filters.CAPTION) & ~filters.COMMAND, delete_links))
 
