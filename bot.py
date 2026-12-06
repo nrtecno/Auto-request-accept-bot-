@@ -100,9 +100,9 @@ async def add_to_chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
     channel_url = f"https://t.me/{bot_username}?startchannel=true&admin=true"
 
     text = (
-        "Bot ko apne group ya channel me **admin** bana kar add karein:\n\n"
-        "⚠️ **Zaroori**: Bot ko admin banate waqt saari permissions enable karein, "
-        "sirf 'Add new admins' chhod dein."
+        "Add bot to your group or channels as a **admin**:\n\n"
+        "⚠️ **important**: Give all permissions to bot, "
+        "Only skip 'Add new admins' !."
     )
     keyboard = [
         [InlineKeyboardButton("➕ Add to Group", url=group_url)],
