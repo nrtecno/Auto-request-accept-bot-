@@ -10,7 +10,7 @@ from telegram import (
 from telegram.ext import (
     Application, CommandHandler, CallbackQueryHandler,
     MessageHandler, ChatJoinRequestHandler, ChatMemberHandler,
-    ChannelPostHandler, filters, ContextTypes
+    filters, ContextTypes
 )
 from database import (
     init_db, add_user, get_all_users,
@@ -254,10 +254,10 @@ async def delete_links(update: Update, context: ContextTypes.DEFAULT_TYPE):
             logger.error(f"Delete link error: {e}")
 
 
-# ==================== ADD BUTTON FUNCTION ====================
+# ==================== ADD "MORE USEFUL CHANNELS" BUTTON ====================
 
 async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    logger.info(f"🔔 New Post Detected in {update.effective_chat.type}")
+    logger.info(f"🔔 New update detected: {update.effective_chat.type}")
     
     # Channel posts update.channel_post mein aate hain, group messages update.message mein
     msg = update.channel_post or update.message
@@ -276,7 +276,7 @@ async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE)
             if not await is_chat_admin(context, msg.chat_id, msg.from_user.id):
                 return
         else:
-            return # Anonymous admin ya channel message par skip karein agar zaroorat ho
+            return  # Anonymous admin ya channel message par skip karein
 
     keyboard = [[InlineKeyboardButton(
         "📢 More Useful Channels or Groups",
@@ -565,13 +565,13 @@ def main():
     app.add_handler(ChatMemberHandler(on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER))
 
     # ==========================================
-    # CRITICAL FIX: Channel vs Group Handlers
+    # CORRECTED: Channel and Group Handlers
     # ==========================================
     
-    # 1. Dedicated Handler for Channels
-    app.add_handler(ChannelPostHandler(add_button_to_post))
+    # 1. Channel Posts ke liye MessageHandler (ChannelPostHandler nahi hai v22 mein)
+    app.add_handler(MessageHandler(filters.ChatType.CHANNEL & ~filters.COMMAND, add_button_to_post))
 
-    # 2. Handler for Groups
+    # 2. Group Messages ke liye
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.COMMAND, add_button_to_post))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & (filters.TEXT | filters.CAPTION) & ~filters.COMMAND, delete_links))
 
