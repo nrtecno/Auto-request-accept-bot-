@@ -477,8 +477,8 @@ async def on_my_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await context.bot.send_message(
                 chat_id=chat.id,
                 text=(
-                    "✅ Bot admin ban gaya!\n\n"
-                    "Ab ye features active hain:\n"
+                    "✅ Bot are admin!\n\n"
+                    "features active:\n"
                     "• Auto join request accept\n"
                     "• Link auto-delete (agar ON ho)\n"
                     "• 'More Useful Channels' button on posts"
