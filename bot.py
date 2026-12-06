@@ -74,7 +74,6 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def add_to_chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Add bot to a group or channel with admin rights."""
     query = update.callback_query
     await query.answer()
 
@@ -126,7 +125,6 @@ async def promotion_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def links_block_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """User's managed chats list with ON/OFF toggle."""
     query = update.callback_query
     await query.answer()
 
@@ -189,7 +187,6 @@ async def back_to_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ==================== AUTO JOIN REQUEST ACCEPT ====================
 
 async def handle_join_request(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Auto-approve join requests when bot is admin."""
     req = update.chat_join_request
     if not req:
         return
@@ -205,7 +202,6 @@ async def handle_join_request(update: Update, context: ContextTypes.DEFAULT_TYPE
 # ==================== LINK DELETION ====================
 
 async def delete_links(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Delete links sent by non-admins (when ON)."""
     msg = update.effective_message
     if not msg or not msg.from_user:
         return
@@ -240,28 +236,34 @@ async def delete_links(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ==================== ADD "MORE USEFUL CHANNELS" BUTTON ====================
 
 async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Add 'More Useful Channels' button to channel posts and admin group posts."""
-    msg = update.channel_post or update.message
+    """Add 'More Useful Channels' button to every channel post and group message."""
+    msg = update.effective_message
     if not msg:
+        return
+
+    # Prevent infinite loop (bot apne khud ke message par reply na kare)
+    if msg.from_user and msg.from_user.id == context.bot.id:
         return
 
     chat_type = update.effective_chat.type
 
+    # Group mein sirf Admin ke message par button aayega (taaki spam na ho)
     if chat_type in ("group", "supergroup"):
         if not msg.from_user:
             return
         if not await is_chat_admin(context, msg.chat_id, msg.from_user.id):
             return
-        if msg.from_user.id == context.bot.id:
-            return
 
     keyboard = [[InlineKeyboardButton(
-        "📢 More Useful Channels",
+        "📢 More Useful Channels or Groups",
         callback_data="show_more_channels",
     )]]
+    
     try:
-        await msg.reply_text(
-            "👇 Tap to see more useful channels & groups:",
+        # Ye ek naya message bhejega original post ke turant niche (typing line ke niche)
+        await context.bot.send_message(
+            chat_id=msg.chat_id,
+            text="👇 Click below to explore more useful channels & groups:",
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
     except Exception as e:
@@ -269,7 +271,6 @@ async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
 
 async def show_more_channels(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Show the combined channels list."""
     query = update.callback_query
     await query.answer()
 
@@ -493,7 +494,6 @@ async def on_my_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ==================== OWNER ROUTER ====================
 
 async def owner_router(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Route owner's plain messages based on current state."""
     step = context.user_data.get("admin_step")
     if step == "ad_link":
         return await admin_ad_link_received(update, context)
@@ -515,7 +515,7 @@ def main():
     init_db()
     app = Application.builder().token(BOT_TOKEN).build()
 
-    # Commands (always first)
+    # Commands
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("cancel", cancel_cmd))
 
@@ -538,16 +538,20 @@ def main():
 
     # Status updates
     app.add_handler(ChatJoinRequestHandler(handle_join_request))
-    # CORRECTED: Use ChatMemberHandler for my_chat_member updates
     app.add_handler(ChatMemberHandler(on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER))
 
-    # Channel posts → add button
-    app.add_handler(MessageHandler(filters.ChatType.CHANNEL, add_button_to_post))
+    # ==========================================
+    # FIXED: Button and Link Deletion Handlers
+    # ==========================================
+    
+    # 1. Channel ke saare posts (Text, Photo, Video, etc.) ke liye
+    app.add_handler(MessageHandler(filters.ChatType.CHANNEL & ~filters.COMMAND, add_button_to_post))
 
-    # Group messages → link delete + add button (admins only)
-    group_msg_filter = filters.ChatType.GROUPS & (filters.TEXT | filters.CAPTION) & ~filters.COMMAND
-    app.add_handler(MessageHandler(group_msg_filter, delete_links))
-    app.add_handler(MessageHandler(group_msg_filter, add_button_to_post))
+    # 2. Group ke saare messages ke liye (Privacy mode off hona chahiye)
+    app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.COMMAND, add_button_to_post))
+
+    # 3. Sirf Groups mein Link Delete karne ke liye (Text ya Caption wale messages)
+    app.add_handler(MessageHandler(filters.ChatType.GROUPS & (filters.TEXT | filters.CAPTION) & ~filters.COMMAND, delete_links))
 
     # Owner plain messages (last, filtered)
     app.add_handler(MessageHandler(filters.User(OWNER_ID) & ~filters.COMMAND, owner_router))
@@ -555,7 +559,7 @@ def main():
     logger.info("🚀 Bot starting...")
     app.run_polling(
         drop_pending_updates=True,
-        allowed_updates=Update.ALL_TYPES,  # CRITICAL for join requests
+        allowed_updates=Update.ALL_TYPES,
     )
 
 
