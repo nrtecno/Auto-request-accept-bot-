@@ -63,12 +63,13 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     keyboard = [
-        [InlineKeyboardButton("➕ Add to group or channel", callback_data="add_to_chat")],
+        [InlineKeyboardButton("➕ Add to Group/Channel", callback_data="add_to_chat")],
         [InlineKeyboardButton("📢 Promotion", callback_data="promotion_btn")],
         [InlineKeyboardButton("🔗 Links Block", callback_data="links_block_menu")],
     ]
     await update.message.reply_text(
-        "👋 Welcome! Choose an option:",
+        "👋 **Welcome!**\nSelect an option:",
+        parse_mode="Markdown",
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
@@ -100,13 +101,12 @@ async def add_to_chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
     channel_url = f"https://t.me/{bot_username}?startchannel=true&admin=true"
 
     text = (
-        "Add bot to your group or channels as a **admin**:\n\n"
-        "⚠️ **important**: Give all permissions to bot, "
-        "Only skip 'Add new admins' !."
+        "➕ **Add Bot as Admin**\n\n"
+        "⚠️ Enable **ALL** permissions except 'Add new admins'."
     )
     keyboard = [
-        [InlineKeyboardButton("➕ Add to Group", url=group_url)],
-        [InlineKeyboardButton("➕ Add to Channel", url=channel_url)],
+        [InlineKeyboardButton("Add to Group", url=group_url)],
+        [InlineKeyboardButton("Add to Channel", url=channel_url)],
     ]
     await query.edit_message_text(text, parse_mode="Markdown", reply_markup=InlineKeyboardMarkup(keyboard))
 
@@ -115,8 +115,7 @@ async def promotion_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     await query.edit_message_text(
-        f"📢 Promotion ke liye @{PROMO_USERNAME} ko message karein.\n\n"
-        f"Message mein likhein: *{PROMO_TEXT}*",
+        f"📢 **Promotion**\n\nMessage @{PROMO_USERNAME} with:\n`{PROMO_TEXT}`",
         parse_mode="Markdown",
         reply_markup=InlineKeyboardMarkup([
             [InlineKeyboardButton(f"💬 Message @{PROMO_USERNAME}", url=f"https://t.me/{PROMO_USERNAME}")]
@@ -133,7 +132,7 @@ async def links_block_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_chats = [c for c in chats if c["added_by"] == user_id]
 
     if not user_chats:
-        await query.edit_message_text("Aapne abhi tak koi group/channel add nahi kiya hai.")
+        await query.edit_message_text("❌ No groups/channels added yet.")
         return
 
     keyboard = []
@@ -147,7 +146,8 @@ async def links_block_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ])
     keyboard.append([InlineKeyboardButton("🔙 Back", callback_data="back_to_menu")])
     await query.edit_message_text(
-        "Apne group/channel ke liye Links Block ON/OFF karein:",
+        "🔗 **Links Block Settings**\nSelect a chat:",
+        parse_mode="Markdown",
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
@@ -159,28 +159,30 @@ async def toggle_link_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
 
     chats = {c["chat_id"]: c for c in get_managed_chats()}
     if chat_id not in chats:
-        await query.answer("Chat not found", show_alert=True)
+        await query.answer("Chat not found.", show_alert=True)
         return
     if chats[chat_id]["added_by"] != update.effective_user.id:
-        await query.answer("Aap ye chat manage nahi kar sakte.", show_alert=True)
+        await query.answer("You cannot manage this chat.", show_alert=True)
         return
 
     current = is_link_block_enabled(chat_id)
     toggle_link_block(chat_id, not current)
     new_status = "ON 🟢" if not current else "OFF 🔴"
-    await query.edit_message_text(f"Links Block ab **{new_status}** hai.", parse_mode="Markdown")
+    await query.edit_message_text(f"Links Block is now **{new_status}**.", parse_mode="Markdown")
 
 
 async def back_to_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     keyboard = [
-        [InlineKeyboardButton("➕ Add to group or channel", callback_data="add_to_chat")],
+        [InlineKeyboardButton("➕ Add to Group/Channel", callback_data="add_to_chat")],
         [InlineKeyboardButton("📢 Promotion", callback_data="promotion_btn")],
         [InlineKeyboardButton("🔗 Links Block", callback_data="links_block_menu")],
     ]
     await query.edit_message_text(
-        "👋 Main Menu:", reply_markup=InlineKeyboardMarkup(keyboard)
+        "👋 **Welcome!**\nSelect an option:",
+        parse_mode="Markdown",
+        reply_markup=InlineKeyboardMarkup(keyboard)
     )
 
 
@@ -221,11 +223,10 @@ async def delete_links(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             await msg.delete()
             try:
-                warn = await msg.reply_text("🚫 Links are not allowed in this group.")
+                warn = await msg.reply_text("🚫 Links are not allowed.")
                 context.job_queue.run_once(
                     lambda c: c.bot.delete_message(chat_id, warn.message_id),
-                    when=10,
-                    name=f"del_{chat_id}_{warn.message_id}",
+                    when=5, # Auto delete warning after 5 seconds
                 )
             except Exception:
                 pass
@@ -236,18 +237,18 @@ async def delete_links(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ==================== ADD "MORE USEFUL CHANNELS" BUTTON ====================
 
 async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Add 'More Useful Channels' button to every channel post and group message."""
+    """Sends ONLY the inline button below the post."""
     msg = update.effective_message
     if not msg:
         return
 
-    # Prevent infinite loop (bot apne khud ke message par reply na kare)
+    # Prevent loop
     if msg.from_user and msg.from_user.id == context.bot.id:
         return
 
     chat_type = update.effective_chat.type
 
-    # Group mein sirf Admin ke message par button aayega (taaki spam na ho)
+    # In groups, only trigger for admins to avoid spam
     if chat_type in ("group", "supergroup"):
         if not msg.from_user:
             return
@@ -260,9 +261,10 @@ async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE)
     )]]
     
     try:
-        # Ye ek naya message bhejega original post ke turant niche (typing line ke niche)
+        # Sending an invisible character (\u200b) so ONLY the button shows
         await context.bot.send_message(
             chat_id=msg.chat_id,
+            text="\u200b", 
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
     except Exception as e:
@@ -315,11 +317,11 @@ async def owner_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton("2️⃣ Channels / Groups", callback_data="admin_channels")],
         [InlineKeyboardButton("3️⃣ Broadcast", callback_data="admin_broadcast")],
     ]
-    text = "Welcome Boss 👋\nChoose an option:"
+    text = "👑 **Welcome Boss**\nSelect an option:"
     if update.callback_query:
-        await update.callback_query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(keyboard))
+        await update.callback_query.edit_message_text(text, parse_mode="Markdown", reply_markup=InlineKeyboardMarkup(keyboard))
     else:
-        await update.message.reply_text(text, reply_markup=InlineKeyboardMarkup(keyboard))
+        await update.message.reply_text(text, parse_mode="Markdown", reply_markup=InlineKeyboardMarkup(keyboard))
 
 
 async def admin_ad(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -327,10 +329,7 @@ async def admin_ad(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
     context.user_data["admin_step"] = "ad_link"
     await query.edit_message_text(
-        "📢 Advertisement\n\n"
-        "Channel/group ka link ya username bhejein:\n"
-        "Examples: `@mychannel` ya `https://t.me/mychannel`\n\n"
-        "Cancel karne ke liye /cancel bhejein.",
+        "📢 **Advertisement**\n\nSend channel link or username:\n`@channel` or `https://t.me/channel`\n\n/cancel to abort.",
         parse_mode="Markdown",
     )
 
@@ -338,7 +337,7 @@ async def admin_ad(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def admin_ad_link_received(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["ad_link"] = update.message.text.strip()
     context.user_data["admin_step"] = "ad_desc"
-    await update.message.reply_text("✅ Link mil gaya. Ab is channel/group ka description bhejein:")
+    await update.message.reply_text("✅ Link received. Now send a short description:")
 
 
 async def admin_ad_desc_received(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -355,7 +354,7 @@ async def admin_ad_desc_received(update: Update, context: ContextTypes.DEFAULT_T
         final_link = link
 
     add_promotion(username, final_link, desc)
-    await update.message.reply_text("✅ Channel/Group list me add ho gaya!")
+    await update.message.reply_text("✅ Successfully added to the list!")
 
 
 async def admin_channels(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -363,7 +362,7 @@ async def admin_channels(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
     chats = get_managed_chats()
     if not chats:
-        await query.edit_message_text("Abhi koi channel/group nahi hai jisme bot admin hai.")
+        await query.edit_message_text("❌ No groups/channels found where bot is admin.")
         return
 
     keyboard = []
@@ -374,7 +373,8 @@ async def admin_channels(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )])
     keyboard.append([InlineKeyboardButton("🔙 Back", callback_data="back_to_owner_menu")])
     await query.edit_message_text(
-        "Admin channels/groups (Remove button se bot leave ho jayega):",
+        "🗂 **Admin Channels/Groups**\n(Click Remove to make bot leave):",
+        parse_mode="Markdown",
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
@@ -388,7 +388,7 @@ async def remove_chat_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
     except Exception as e:
         logger.warning(f"Leave chat error: {e}")
     remove_managed_chat(chat_id)
-    await query.edit_message_text("✅ Channel/Group list se remove kar diya aur bot ne leave kar diya.")
+    await query.edit_message_text("✅ Removed and left the chat.")
 
 
 async def admin_broadcast(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -402,9 +402,9 @@ async def admin_broadcast(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton("🔙 Back", callback_data="back_to_owner_menu")],
     ]
     await query.edit_message_text(
-        f"📣 Broadcast Status: **{current}**\n\n"
-        "ON: Aapka agla har message saare bot users ko chala jayega.\n"
-        "OFF: Broadcast band ho jayega.",
+        f"📣 **Broadcast: {current}**\n\n"
+        "ON: Next message goes to all users.\n"
+        "OFF: Broadcast disabled.",
         parse_mode="Markdown",
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
@@ -414,17 +414,14 @@ async def broadcast_on(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     set_setting("broadcast_on", "1")
-    await query.edit_message_text(
-        "✅ Broadcast ON ho gaya.\n\nAb jo bhi message aap bhejenge, wo saare users ko chala jayega.\n"
-        "Band karne ke liye Broadcast menu se OFF karein."
-    )
+    await query.edit_message_text("✅ Broadcast is **ON**.\nSend your message now.\n\n/cancel to stop.", parse_mode="Markdown")
 
 
 async def broadcast_off(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     set_setting("broadcast_on", "0")
-    await query.edit_message_text("❌ Broadcast OFF kar diya gaya.")
+    await query.edit_message_text("❌ Broadcast is **OFF**.")
 
 
 async def back_to_owner_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -450,15 +447,15 @@ async def handle_broadcast(update: Update, context: ContextTypes.DEFAULT_TYPE):
             success += 1
         except Exception:
             fail += 1
-    await msg.reply_text(f"📣 Broadcast done!\n✅ Sent: {success}\n❌ Failed: {fail}")
+    await msg.reply_text(f"📣 **Broadcast Complete**\n✅ Sent: {success}\n❌ Failed: {fail}", parse_mode="Markdown")
 
 
 async def cancel_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
-    await update.message.reply_text("❌ Cancelled. Kuch pending nahi hai.")
+    await update.message.reply_text("❌ Cancelled.")
 
 
-# ==================== MY_CHAT_MEMBER (Bot added/removed) ====================
+# ==================== MY_CHAT_MEMBER ====================
 
 async def on_my_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
     result = update.my_chat_member
@@ -476,12 +473,13 @@ async def on_my_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await context.bot.send_message(
                 chat_id=chat.id,
                 text=(
-                    "✅ Bot are admin!\n\n"
-                    "features active:\n"
-                    "• Auto join request accept\n"
-                    "• Link auto-delete (agar ON ho)\n"
-                    "• 'More Useful Channels' button on posts"
+                    "✅ **Bot is now Admin!**\n\n"
+                    "Features active:\n"
+                    "• Auto-accept join requests\n"
+                    "• Link auto-delete\n"
+                    "• Useful Channels button"
                 ),
+                parse_mode="Markdown"
             )
         except Exception as e:
             logger.warning(f"Welcome message failed: {e}")
@@ -539,20 +537,12 @@ def main():
     app.add_handler(ChatJoinRequestHandler(handle_join_request))
     app.add_handler(ChatMemberHandler(on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER))
 
-    # ==========================================
-    # FIXED: Button and Link Deletion Handlers
-    # ==========================================
-    
-    # 1. Channel ke saare posts (Text, Photo, Video, etc.) ke liye
+    # Post & Group Handlers
     app.add_handler(MessageHandler(filters.ChatType.CHANNEL & ~filters.COMMAND, add_button_to_post))
-
-    # 2. Group ke saare messages ke liye (Privacy mode off hona chahiye)
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.COMMAND, add_button_to_post))
-
-    # 3. Sirf Groups mein Link Delete karne ke liye (Text ya Caption wale messages)
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & (filters.TEXT | filters.CAPTION) & ~filters.COMMAND, delete_links))
 
-    # Owner plain messages (last, filtered)
+    # Owner plain messages
     app.add_handler(MessageHandler(filters.User(OWNER_ID) & ~filters.COMMAND, owner_router))
 
     logger.info("🚀 Bot starting...")
