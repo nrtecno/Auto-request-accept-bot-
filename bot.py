@@ -2,6 +2,8 @@ import os
 import re
 import time
 import logging
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from telegram import (
     Update, InlineKeyboardButton, InlineKeyboardMarkup, ChatAdministratorRights
 )
@@ -50,6 +52,24 @@ async def is_chat_admin(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_i
         return result
     except Exception:
         return False
+
+
+# ==================== RENDER KEEP-ALIVE SERVER ====================
+class HealthCheckHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Bot is running successfully!")
+
+    def do_HEAD(self):
+        self.send_response(200)
+        self.end_headers()
+
+def run_health_check():
+    port = int(os.environ.get("PORT", 8080))
+    server = HTTPServer(("0.0.0.0", port), HealthCheckHandler)
+    logger.info(f"Health check server started on port {port}")
+    server.serve_forever()
 
 
 # ==================== USER SIDE ====================
@@ -226,7 +246,7 @@ async def delete_links(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 warn = await msg.reply_text("🚫 Links are not allowed.")
                 context.job_queue.run_once(
                     lambda c: c.bot.delete_message(chat_id, warn.message_id),
-                    when=5, # Auto delete warning after 5 seconds
+                    when=5,
                 )
             except Exception:
                 pass
@@ -237,7 +257,6 @@ async def delete_links(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ==================== ADD "MORE USEFUL CHANNELS" BUTTON ====================
 
 async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Sends ONLY the inline button below the post."""
     msg = update.effective_message
     if not msg:
         return
@@ -248,7 +267,6 @@ async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     chat_type = update.effective_chat.type
 
-    # In groups, only trigger for admins to avoid spam
     if chat_type in ("group", "supergroup"):
         if not msg.from_user:
             return
@@ -261,10 +279,9 @@ async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE)
     )]]
     
     try:
-        # Sending an invisible character (\u200b) so ONLY the button shows
         await context.bot.send_message(
             chat_id=msg.chat_id,
-            text="\u200b", 
+            text="\u200b", # Invisible character
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
     except Exception as e:
@@ -508,6 +525,9 @@ def main():
         raise RuntimeError("BOT_TOKEN environment variable is not set!")
     if OWNER_ID == 0:
         raise RuntimeError("OWNER_ID environment variable is not set!")
+
+    # Start the dummy web server for Render Health Check
+    threading.Thread(target=run_health_check, daemon=True).start()
 
     init_db()
     app = Application.builder().token(BOT_TOKEN).build()
