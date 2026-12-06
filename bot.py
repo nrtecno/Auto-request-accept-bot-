@@ -7,7 +7,7 @@ from telegram import (
 )
 from telegram.ext import (
     Application, CommandHandler, CallbackQueryHandler,
-    MessageHandler, ChatJoinRequestHandler,
+    MessageHandler, ChatJoinRequestHandler, ChatMemberHandler,
     filters, ContextTypes
 )
 from database import (
@@ -159,7 +159,6 @@ async def toggle_link_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
     await query.answer()
     chat_id = int(query.data.split("_")[-1])
 
-    # Verify ownership
     chats = {c["chat_id"]: c for c in get_managed_chats()}
     if chat_id not in chats:
         await query.answer("Chat not found", show_alert=True)
@@ -215,7 +214,6 @@ async def delete_links(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_link_block_enabled(chat_id):
         return
 
-    # Allow creator/admin/owner to send links
     if await is_chat_admin(context, chat_id, msg.from_user.id):
         return
 
@@ -249,13 +247,11 @@ async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     chat_type = update.effective_chat.type
 
-    # For groups, only trigger for admin/creator posts (to avoid spam)
     if chat_type in ("group", "supergroup"):
         if not msg.from_user:
             return
         if not await is_chat_admin(context, msg.chat_id, msg.from_user.id):
             return
-        # Skip bot's own messages
         if msg.from_user.id == context.bot.id:
             return
 
@@ -281,7 +277,6 @@ async def show_more_channels(update: Update, context: ContextTypes.DEFAULT_TYPE)
         [InlineKeyboardButton("🔓 @nr_hackz — Hacking & Cyber", url=NR_HACKZ_LINK)]
     ]
 
-    # Admin-added promotions
     for p in get_promotions():
         uname = p["chat_username"].lstrip("@")
         url = p["chat_link"] or f"https://t.me/{uname}"
@@ -289,7 +284,6 @@ async def show_more_channels(update: Update, context: ContextTypes.DEFAULT_TYPE)
             f"📢 {p['chat_username']} — {p['description']}", url=url
         )])
 
-    # Managed chats (bot is admin here)
     for chat in get_managed_chats():
         try:
             if chat["chat_type"] == "channel":
@@ -310,7 +304,6 @@ async def show_more_channels(update: Update, context: ContextTypes.DEFAULT_TYPE)
             disable_web_page_preview=True,
         )
     except Exception:
-        # "Message is not modified" — ignore
         pass
 
 
@@ -545,7 +538,8 @@ def main():
 
     # Status updates
     app.add_handler(ChatJoinRequestHandler(handle_join_request))
-    app.add_handler(MessageHandler(filters.StatusUpdate.MY_CHAT_MEMBER, on_my_chat_member))
+    # CORRECTED: Use ChatMemberHandler for my_chat_member updates
+    app.add_handler(ChatMemberHandler(on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER))
 
     # Channel posts → add button
     app.add_handler(MessageHandler(filters.ChatType.CHANNEL, add_button_to_post))
@@ -561,7 +555,7 @@ def main():
     logger.info("🚀 Bot starting...")
     app.run_polling(
         drop_pending_updates=True,
-        allowed_updates=Update.ALL_TYPES,  # CRITICAL: join requests need this
+        allowed_updates=Update.ALL_TYPES,  # CRITICAL for join requests
     )
 
 
