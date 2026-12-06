@@ -263,7 +263,6 @@ async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE)
         # Ye ek naya message bhejega original post ke turant niche (typing line ke niche)
         await context.bot.send_message(
             chat_id=msg.chat_id,
-            text="👇 Click below to explore more useful channels & groups:",
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
     except Exception as e:
