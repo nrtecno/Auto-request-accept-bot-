@@ -274,10 +274,10 @@ async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE)
     )]]
     
     try:
-        # Using \u2800 (Braille Blank) instead of \u200b to prevent "Text must be non-empty" error
+        # Changed text to "Click here" as requested to avoid empty text error
         await context.bot.send_message(
             chat_id=msg.chat_id,
-            text="\u2800", 
+            text="Click here", 
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
         logger.info(f"✅ Button successfully posted in chat {msg.chat_id}")
