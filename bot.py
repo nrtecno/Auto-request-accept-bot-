@@ -95,7 +95,6 @@ async def add_to_chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
 
     try:
-        # Fixed for python-telegram-bot v22.8
         rights = ChatAdministratorRights(
             is_anonymous=False,
             can_manage_chat=True,
@@ -211,7 +210,6 @@ async def handle_join_request(update: Update, context: ContextTypes.DEFAULT_TYPE
         await context.bot.approve_chat_join_request(
             chat_id=req.chat.id, user_id=req.from_user.id
         )
-        logger.info(f"Join request approved: user={req.from_user.id}, chat={req.chat.id}")
     except Exception as e:
         logger.error(f"Join request approve error: {e}")
 
@@ -250,8 +248,6 @@ async def delete_links(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # ==================== ADD BUTTON FUNCTION ====================
 
 async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    logger.info(f"🔔 New update detected: {update.effective_chat.type}")
-    
     msg = update.channel_post or update.message
     if not msg:
         return
@@ -274,46 +270,78 @@ async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE)
     )]]
     
     try:
-        # Changed text to "Click here" as requested to avoid empty text error
         await context.bot.send_message(
             chat_id=msg.chat_id,
             text="Click here", 
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
-        logger.info(f"✅ Button successfully posted in chat {msg.chat_id}")
     except Exception as e:
         logger.error(f"❌ Button post karne mein error: {e}")
+
+# ==================== SHOW CHANNELS (2 COLUMN GRID) ====================
+
+async def build_links_keyboard(context, show_all=False):
+    """Helper function to build 2-column layout"""
+    buttons = []
+    
+    # 1. Fixed Channel
+    buttons.append(InlineKeyboardButton("🔓 @nr_hackz", url=NR_HACKZ_LINK))
+    
+    # 2. Promotions
+    for p in get_promotions():
+        uname = p["chat_username"].lstrip("@")
+        url = p["chat_link"] or f"https://t.me/{uname}"
+        buttons.append(InlineKeyboardButton(f"📢 {p['description']}", url=url))
+
+    # 3. Managed Chats
+    for chat in get_managed_chats():
+        try:
+            link = await context.bot.export_chat_invite_link(chat["chat_id"])
+            buttons.append(InlineKeyboardButton(f"👥 {chat['title']}", url=link))
+        except Exception:
+            pass
+
+    # Limit to 6 if not showing all (3 rows of 2)
+    if not show_all and len(buttons) > 6:
+        buttons = buttons[:6]
+
+    # Make 2 columns
+    keyboard = []
+    for i in range(0, len(buttons), 2):
+        row = buttons[i:i+2]
+        keyboard.append(row)
+
+    # Add 'All Links' button if there are more than 6 links and we are not showing all
+    if not show_all and len(buttons) >= 6:
+        keyboard.append([InlineKeyboardButton("🔗 All Links", callback_data="show_all_links")])
+    
+    return keyboard
 
 async def show_more_channels(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
 
-    keyboard = [
-        [InlineKeyboardButton("🔓 @nr_hackz — Hacking & Cyber", url=NR_HACKZ_LINK)]
-    ]
-
-    for p in get_promotions():
-        uname = p["chat_username"].lstrip("@")
-        url = p["chat_link"] or f"https://t.me/{uname}"
-        keyboard.append([InlineKeyboardButton(
-            f"📢 {p['chat_username']} — {p['description']}", url=url
-        )])
-
-    for chat in get_managed_chats():
-        try:
-            if chat["chat_type"] == "channel":
-                link = f"https://t.me/{chat['chat_id']}"
-            else:
-                link = await context.bot.export_chat_invite_link(chat["chat_id"])
-            keyboard.append([InlineKeyboardButton(
-                f"👥 {chat['title']}", url=link
-            )])
-        except Exception:
-            pass
+    keyboard = await build_links_keyboard(context, show_all=False)
 
     try:
         await query.edit_message_text(
             "📋 **More Useful Channels & Groups:**",
+            parse_mode="Markdown",
+            reply_markup=InlineKeyboardMarkup(keyboard),
+            disable_web_page_preview=True,
+        )
+    except Exception:
+        pass
+
+async def show_all_links(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer("Loading all links...")
+
+    keyboard = await build_links_keyboard(context, show_all=True)
+
+    try:
+        await query.edit_message_text(
+            "📋 **All Useful Channels & Groups:**",
             parse_mode="Markdown",
             reply_markup=InlineKeyboardMarkup(keyboard),
             disable_web_page_preview=True,
@@ -512,19 +540,17 @@ def main():
     init_db()
     app = Application.builder().token(BOT_TOKEN).build()
 
-    # Commands
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("cancel", cancel_cmd))
 
-    # User callbacks
     app.add_handler(CallbackQueryHandler(add_to_chat, pattern="^add_to_chat$"))
     app.add_handler(CallbackQueryHandler(promotion_btn, pattern="^promotion_btn$"))
     app.add_handler(CallbackQueryHandler(links_block_menu, pattern="^links_block_menu$"))
     app.add_handler(CallbackQueryHandler(toggle_link_handler, pattern="^toggle_link_"))
     app.add_handler(CallbackQueryHandler(show_more_channels, pattern="^show_more_channels$"))
+    app.add_handler(CallbackQueryHandler(show_all_links, pattern="^show_all_links$"))
     app.add_handler(CallbackQueryHandler(back_to_menu, pattern="^back_to_menu$"))
 
-    # Owner callbacks
     app.add_handler(CallbackQueryHandler(admin_ad, pattern="^admin_ad$"))
     app.add_handler(CallbackQueryHandler(admin_channels, pattern="^admin_channels$"))
     app.add_handler(CallbackQueryHandler(admin_broadcast, pattern="^admin_broadcast$"))
@@ -533,23 +559,17 @@ def main():
     app.add_handler(CallbackQueryHandler(broadcast_off, pattern="^broadcast_off$"))
     app.add_handler(CallbackQueryHandler(back_to_owner_menu, pattern="^back_to_owner_menu$"))
 
-    # Status updates
     app.add_handler(ChatJoinRequestHandler(handle_join_request))
     app.add_handler(ChatMemberHandler(on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER))
 
-    # Channel and Group Handlers
     app.add_handler(MessageHandler(filters.ChatType.CHANNEL & ~filters.COMMAND, add_button_to_post))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.COMMAND, add_button_to_post))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & (filters.TEXT | filters.CAPTION) & ~filters.COMMAND, delete_links))
 
-    # Owner plain messages
     app.add_handler(MessageHandler(filters.User(OWNER_ID) & ~filters.COMMAND, owner_router))
 
     logger.info("🚀 Bot starting...")
-    app.run_polling(
-        drop_pending_updates=True,
-        allowed_updates=Update.ALL_TYPES,
-    )
+    app.run_polling(drop_pending_updates=True, allowed_updates=Update.ALL_TYPES)
 
 if __name__ == "__main__":
     main()
