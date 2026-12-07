@@ -281,7 +281,6 @@ async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE)
 # ==================== SHOW CHANNELS (2 COLUMN GRID) ====================
 
 async def build_links_keyboard(context, show_all=False):
-    """Helper function to build 2-column layout"""
     buttons = []
     
     # 1. Fixed Channel
@@ -301,17 +300,14 @@ async def build_links_keyboard(context, show_all=False):
         except Exception:
             pass
 
-    # Limit to 6 if not showing all (3 rows of 2)
     if not show_all and len(buttons) > 6:
         buttons = buttons[:6]
 
-    # Make 2 columns
     keyboard = []
     for i in range(0, len(buttons), 2):
         row = buttons[i:i+2]
         keyboard.append(row)
 
-    # Add 'All Links' button if there are more than 6 links and we are not showing all
     if not show_all and len(buttons) >= 6:
         keyboard.append([InlineKeyboardButton("🔗 All Links", callback_data="show_all_links")])
     
