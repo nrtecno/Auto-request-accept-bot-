@@ -5,7 +5,7 @@ import logging
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from telegram import (
-    Update, InlineKeyboardButton, InlineKeyboardMarkup, ChatAdministratorRights
+    Update, InlineKeyboardButton, InlineKeyboardMarkup, ChatAdministratorRights, MessageEntity
 )
 from telegram.ext import (
     Application, CommandHandler, CallbackQueryHandler,
@@ -14,7 +14,7 @@ from telegram.ext import (
 )
 from database import (
     init_db, add_user, get_all_users,
-    add_managed_chat, get_managed_chats, remove_managed_chat,
+    add_managed_chat, ensure_managed_chat, get_managed_chats, remove_managed_chat,
     toggle_link_block, is_link_block_enabled,
     add_promotion, get_promotions,
     set_setting, get_setting
@@ -27,10 +27,7 @@ NR_HACKZ_LINK = "https://t.me/nr_hackz"
 PROMO_USERNAME = "nrgkd2"
 PROMO_TEXT = "promot my channel"
 
-logging.basicConfig(
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    level=logging.INFO,
-)
+logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s", level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 URL_PATTERN = re.compile(r"(https?://\S+|t\.me/\S+|www\.\S+)", re.IGNORECASE)
@@ -42,14 +39,13 @@ async def is_chat_admin(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_i
     key = (chat_id, user_id)
     if key in _admin_cache:
         status, ts = _admin_cache[key]
-        if time.time() - ts < CACHE_TTL:
-            return status
+        if time.time() - ts < CACHE_TTL: return status
     try:
         member = await context.bot.get_chat_member(chat_id, user_id)
         result = member.status in ["creator", "administrator"]
         _admin_cache[key] = (result, time.time())
         return result
-    except Exception:
+    except Exception as e:
         return False
 
 # ==================== RENDER KEEP-ALIVE SERVER ====================
@@ -58,7 +54,6 @@ class HealthCheckHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.end_headers()
         self.wfile.write(b"Bot is running successfully!")
-
     def do_HEAD(self):
         self.send_response(200)
         self.end_headers()
@@ -84,45 +79,28 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton("📢 Promotion", callback_data="promotion_btn")],
         [InlineKeyboardButton("🔗 Links Block", callback_data="links_block_menu")],
     ]
-    await update.message.reply_text(
-        "👋 **Welcome!**\nSelect an option:",
-        parse_mode="Markdown",
-        reply_markup=InlineKeyboardMarkup(keyboard),
-    )
+    await update.message.reply_text("👋 **Welcome!**\nSelect an option:", parse_mode="Markdown", reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def add_to_chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-
     try:
         rights = ChatAdministratorRights(
-            is_anonymous=False,
-            can_manage_chat=True,
-            can_delete_messages=True,
-            can_manage_video_chats=True,
-            can_restrict_members=True,
-            can_promote_members=False,
-            can_change_info=True,
-            can_invite_users=True,
-            can_post_stories=True,
-            can_edit_stories=True,
-            can_delete_stories=True,
-            can_pin_messages=True,
-            can_post_messages=True,
-            can_edit_messages=True,
+            is_anonymous=False, can_manage_chat=True, can_delete_messages=True,
+            can_manage_video_chats=True, can_restrict_members=True, can_promote_members=False,
+            can_change_info=True, can_invite_users=True, can_post_stories=True,
+            can_edit_stories=True, can_delete_stories=True, can_pin_messages=True,
+            can_post_messages=True, can_edit_messages=True,
         )
         await context.bot.set_my_default_administrator_rights(rights=rights)
     except Exception as e:
-        logger.warning(f"set_my_default_administrator_rights failed: {e}")
+        pass
 
     bot_username = context.bot.username
     group_url = f"https://t.me/{bot_username}?startgroup=true&admin=true"
     channel_url = f"https://t.me/{bot_username}?startchannel=true&admin=true"
 
-    text = (
-        "➕ **Add Bot as Admin**\n\n"
-        "⚠️ Enable **ALL** permissions except 'Add new admins'."
-    )
+    text = "➕ **Add Bot as Admin**\n\n⚠️ Enable **ALL** permissions except 'Add new admins'."
     keyboard = [
         [InlineKeyboardButton("Add to Group", url=group_url)],
         [InlineKeyboardButton("Add to Channel", url=channel_url)],
@@ -135,15 +113,12 @@ async def promotion_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.edit_message_text(
         f"📢 **Promotion**\n\nMessage @{PROMO_USERNAME} with:\n`{PROMO_TEXT}`",
         parse_mode="Markdown",
-        reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton(f"💬 Message @{PROMO_USERNAME}", url=f"https://t.me/{PROMO_USERNAME}")]
-        ]),
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(f"💬 Message @{PROMO_USERNAME}", url=f"https://t.me/{PROMO_USERNAME}")]]),
     )
 
 async def links_block_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
-
     user_id = update.effective_user.id
     chats = get_managed_chats()
     user_chats = [c for c in chats if c["added_by"] == user_id]
@@ -155,18 +130,9 @@ async def links_block_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = []
     for chat in user_chats:
         status = "🟢 ON" if chat["link_block_enabled"] else "🔴 OFF"
-        keyboard.append([
-            InlineKeyboardButton(
-                f"{chat['title']} [{status}]",
-                callback_data=f"toggle_link_{chat['chat_id']}",
-            )
-        ])
+        keyboard.append([InlineKeyboardButton(f"{chat['title']} [{status}]", callback_data=f"toggle_link_{chat['chat_id']}")])
     keyboard.append([InlineKeyboardButton("🔙 Back", callback_data="back_to_menu")])
-    await query.edit_message_text(
-        "🔗 **Links Block Settings**\nSelect a chat:",
-        parse_mode="Markdown",
-        reply_markup=InlineKeyboardMarkup(keyboard),
-    )
+    await query.edit_message_text("🔗 **Links Block Settings**\nSelect a chat:", parse_mode="Markdown", reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def toggle_link_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -194,119 +160,107 @@ async def back_to_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton("📢 Promotion", callback_data="promotion_btn")],
         [InlineKeyboardButton("🔗 Links Block", callback_data="links_block_menu")],
     ]
-    await query.edit_message_text(
-        "👋 **Welcome!**\nSelect an option:",
-        parse_mode="Markdown",
-        reply_markup=InlineKeyboardMarkup(keyboard)
-    )
+    await query.edit_message_text("👋 **Welcome!**\nSelect an option:", parse_mode="Markdown", reply_markup=InlineKeyboardMarkup(keyboard))
 
-# ==================== AUTO JOIN REQUEST ACCEPT ====================
+# ==================== AUTO JOIN REQUEST ====================
 
 async def handle_join_request(update: Update, context: ContextTypes.DEFAULT_TYPE):
     req = update.chat_join_request
-    if not req:
-        return
+    if not req: return
     try:
-        await context.bot.approve_chat_join_request(
-            chat_id=req.chat.id, user_id=req.from_user.id
-        )
+        await context.bot.approve_chat_join_request(chat_id=req.chat.id, user_id=req.from_user.id)
     except Exception as e:
-        logger.error(f"Join request approve error: {e}")
+        pass
 
 # ==================== LINK DELETION ====================
 
 async def delete_links(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg = update.effective_message
-    if not msg or not msg.from_user:
-        return
+    if not msg: return
 
     chat_id = msg.chat_id
-    if not is_link_block_enabled(chat_id):
-        return
+    if not is_link_block_enabled(chat_id): return
 
-    if await is_chat_admin(context, chat_id, msg.from_user.id):
-        return
+    if not msg.from_user: return
+    if await is_chat_admin(context, chat_id, msg.from_user.id): return
 
-    text = msg.text or msg.caption or ""
-    if not text:
-        return
+    has_link = False
+    if msg.text and URL_PATTERN.search(msg.text):
+        has_link = True
+    elif msg.caption and URL_PATTERN.search(msg.caption):
+        has_link = True
+        
+    if not has_link:
+        entities = msg.entities or msg.caption_entities
+        if entities:
+            for entity in entities:
+                if entity.type in (MessageEntity.URL, MessageEntity.TEXT_LINK):
+                    has_link = True
+                    break
 
-    if URL_PATTERN.search(text):
+    if has_link:
         try:
             await msg.delete()
-            try:
-                warn = await msg.reply_text("🚫 Links are not allowed.")
-                context.job_queue.run_once(
-                    lambda c: c.bot.delete_message(chat_id, warn.message_id),
-                    when=5,
-                )
-            except Exception:
-                pass
+            warn = await msg.reply_text("🚫 Links are not allowed here. Only Admins can send links.")
+            context.job_queue.run_once(lambda c: c.bot.delete_message(chat_id, warn.message_id), when=5)
         except Exception as e:
-            logger.error(f"Delete link error: {e}")
+            logger.error(f"Failed to delete link: {e}")
 
 # ==================== ADD BUTTON FUNCTION ====================
 
 async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg = update.channel_post or update.message
-    if not msg:
-        return
-
-    if msg.from_user and msg.from_user.id == context.bot.id:
-        return
+    if not msg: return
+    if msg.from_user and msg.from_user.id == context.bot.id: return
 
     chat_type = update.effective_chat.type
+    chat_id = update.effective_chat.id
+    chat_title = update.effective_chat.title or "Untitled"
+    adder_id = msg.from_user.id if msg.from_user else 0
+
+    ensure_managed_chat(chat_id, chat_title, chat_type, adder_id)
 
     if chat_type in ("group", "supergroup"):
         if msg.from_user:
-            if not await is_chat_admin(context, msg.chat_id, msg.from_user.id):
-                return
-        else:
-            return
+            if not await is_chat_admin(context, msg.chat_id, msg.from_user.id): return
+        else: return
 
-    keyboard = [[InlineKeyboardButton(
-        "📢 More Useful Channels or Groups",
-        callback_data="show_more_channels",
-    )]]
-    
+    keyboard = [[InlineKeyboardButton("📢 More Useful Channels or Groups", callback_data="show_more_channels")]]
     try:
-        await context.bot.send_message(
-            chat_id=msg.chat_id,
-            text="Click here", 
-            reply_markup=InlineKeyboardMarkup(keyboard),
-        )
+        await context.bot.send_message(chat_id=msg.chat_id, text="Click here", reply_markup=InlineKeyboardMarkup(keyboard))
     except Exception as e:
-        logger.error(f"❌ Button post karne mein error: {e}")
+        pass
 
-# ==================== SHOW CHANNELS (2 COLUMN GRID) ====================
+# ==================== SHOW CHANNELS (PRIVATE DM FIX) ====================
 
 async def build_links_keyboard(context, show_all=False):
     buttons = []
-    
-    # 1. Fixed Channel
     buttons.append(InlineKeyboardButton("🔓 @nr_hackz", url=NR_HACKZ_LINK))
     
-    # 2. Promotions
     for p in get_promotions():
         uname = p["chat_username"].lstrip("@")
         url = p["chat_link"] or f"https://t.me/{uname}"
         buttons.append(InlineKeyboardButton(f"📢 {p['description']}", url=url))
 
-    # 3. Managed Chats
-    for chat in get_managed_chats():
+    managed_chats = get_managed_chats()
+    for chat in managed_chats:
         try:
-            link = await context.bot.export_chat_invite_link(chat["chat_id"])
+            cid = int(chat["chat_id"])
+            link = await context.bot.export_chat_invite_link(cid)
             buttons.append(InlineKeyboardButton(f"👥 {chat['title']}", url=link))
-        except Exception:
-            pass
+        except Exception as e:
+            try:
+                c = await context.bot.get_chat(int(chat["chat_id"]))
+                if c.username:
+                    buttons.append(InlineKeyboardButton(f"👥 {chat['title']}", url=f"https://t.me/{c.username}"))
+            except Exception: pass
 
     if not show_all and len(buttons) > 6:
         buttons = buttons[:6]
 
     keyboard = []
     for i in range(0, len(buttons), 2):
-        row = buttons[i:i+2]
-        keyboard.append(row)
+        keyboard.append(buttons[i:i+2])
 
     if not show_all and len(buttons) >= 6:
         keyboard.append([InlineKeyboardButton("🔗 All Links", callback_data="show_all_links")])
@@ -315,19 +269,28 @@ async def build_links_keyboard(context, show_all=False):
 
 async def show_more_channels(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    # Alert dikhayein ki process ho raha hai
+    await query.answer("Opening list in private...", show_alert=False)
 
+    user_id = query.from_user.id
     keyboard = await build_links_keyboard(context, show_all=False)
 
     try:
-        await query.edit_message_text(
-            "📋 **More Useful Channels & Groups:**",
+        # USER KO PRIVATE MESSAGE BHEJEIN
+        await context.bot.send_message(
+            chat_id=user_id,
+            text="📋 **More Useful Channels & Groups:**\n\nYahan se aap channels join kar sakte hain:",
             parse_mode="Markdown",
             reply_markup=InlineKeyboardMarkup(keyboard),
-            disable_web_page_preview=True,
+            disable_web_page_preview=True
         )
-    except Exception:
-        pass
+    except Exception as e:
+        # Agar user ne bot start nahi kiya hai
+        logger.error(f"Could not DM user {user_id}: {e}")
+        await query.answer(
+            "⚠️ List dekhne ke liye pehle bot ko start karein!\n\nBot par click karein aur /start dabayein.",
+            show_alert=True
+        )
 
 async def show_all_links(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -336,11 +299,12 @@ async def show_all_links(update: Update, context: ContextTypes.DEFAULT_TYPE):
     keyboard = await build_links_keyboard(context, show_all=True)
 
     try:
+        # Ye already private message mein hai, isliye edit kar sakte hain
         await query.edit_message_text(
             "📋 **All Useful Channels & Groups:**",
             parse_mode="Markdown",
             reply_markup=InlineKeyboardMarkup(keyboard),
-            disable_web_page_preview=True,
+            disable_web_page_preview=True
         )
     except Exception:
         pass
@@ -363,10 +327,7 @@ async def admin_ad(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     context.user_data["admin_step"] = "ad_link"
-    await query.edit_message_text(
-        "📢 **Advertisement**\n\nSend channel link or username:\n`@channel` or `https://t.me/channel`\n\n/cancel to abort.",
-        parse_mode="Markdown",
-    )
+    await query.edit_message_text("📢 **Advertisement**\n\nSend channel link or username:\n`@channel` or `https://t.me/channel`\n\n/cancel to abort.", parse_mode="Markdown")
 
 async def admin_ad_link_received(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["ad_link"] = update.message.text.strip()
@@ -377,7 +338,6 @@ async def admin_ad_desc_received(update: Update, context: ContextTypes.DEFAULT_T
     desc = update.message.text.strip()
     link = context.user_data.pop("ad_link", "")
     context.user_data.pop("admin_step", None)
-
     if link.startswith("@"):
         username = link
         final_link = f"https://t.me/{link.lstrip('@')}"
@@ -385,7 +345,6 @@ async def admin_ad_desc_received(update: Update, context: ContextTypes.DEFAULT_T
         parts = link.rstrip("/").split("/")
         username = f"@{parts[-1]}" if parts else link
         final_link = link
-
     add_promotion(username, final_link, desc)
     await update.message.reply_text("✅ Successfully added to the list!")
 
@@ -394,21 +353,13 @@ async def admin_channels(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
     chats = get_managed_chats()
     if not chats:
-        await query.edit_message_text("❌ No groups/channels found where bot is admin.")
+        await query.edit_message_text("❌ No groups/channels found.")
         return
-
     keyboard = []
     for chat in chats:
-        keyboard.append([InlineKeyboardButton(
-            f"❌ Remove: {chat['title']}",
-            callback_data=f"remove_chat_{chat['chat_id']}",
-        )])
+        keyboard.append([InlineKeyboardButton(f"❌ Remove: {chat['title']}", callback_data=f"remove_chat_{chat['chat_id']}")])
     keyboard.append([InlineKeyboardButton("🔙 Back", callback_data="back_to_owner_menu")])
-    await query.edit_message_text(
-        "🗂 **Admin Channels/Groups**\n(Click Remove to make bot leave):",
-        parse_mode="Markdown",
-        reply_markup=InlineKeyboardMarkup(keyboard),
-    )
+    await query.edit_message_text("🗂 **Admin Channels/Groups**\n(Click Remove to make bot leave):", parse_mode="Markdown", reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def remove_chat_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -417,7 +368,7 @@ async def remove_chat_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
     try:
         await context.bot.leave_chat(chat_id)
     except Exception as e:
-        logger.warning(f"Leave chat error: {e}")
+        pass
     remove_managed_chat(chat_id)
     await query.edit_message_text("✅ Removed and left the chat.")
 
@@ -431,13 +382,7 @@ async def admin_broadcast(update: Update, context: ContextTypes.DEFAULT_TYPE):
         [InlineKeyboardButton("🔴 OFF", callback_data="broadcast_off")],
         [InlineKeyboardButton("🔙 Back", callback_data="back_to_owner_menu")],
     ]
-    await query.edit_message_text(
-        f"📣 **Broadcast: {current}**\n\n"
-        "ON: Next message goes to all users.\n"
-        "OFF: Broadcast disabled.",
-        parse_mode="Markdown",
-        reply_markup=InlineKeyboardMarkup(keyboard),
-    )
+    await query.edit_message_text(f"📣 **Broadcast: {current}**\n\nON: Next message goes to all users.\nOFF: Broadcast disabled.", parse_mode="Markdown", reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def broadcast_on(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -455,37 +400,27 @@ async def back_to_owner_menu(update: Update, context: ContextTypes.DEFAULT_TYPE)
     await owner_menu(update, context)
 
 async def handle_broadcast(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if get_setting("broadcast_on") != "1":
-        return
+    if get_setting("broadcast_on") != "1": return
     msg = update.message
-    if not msg:
-        return
-
+    if not msg: return
     users = get_all_users()
     success, fail = 0, 0
     for u in users:
         try:
-            await context.bot.copy_message(
-                chat_id=u["user_id"],
-                from_chat_id=msg.chat_id,
-                message_id=msg.message_id,
-            )
+            await context.bot.copy_message(chat_id=u["user_id"], from_chat_id=msg.chat_id, message_id=msg.message_id)
             success += 1
-        except Exception:
-            fail += 1
+        except Exception: fail += 1
     await msg.reply_text(f"📣 **Broadcast Complete**\n✅ Sent: {success}\n❌ Failed: {fail}", parse_mode="Markdown")
 
 async def cancel_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
     await update.message.reply_text("❌ Cancelled.")
 
-# ==================== MY_CHAT_MEMBER ====================
+# ==================== MY_CHAT_MEMBER & ROUTER ====================
 
 async def on_my_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
     result = update.my_chat_member
-    if not result:
-        return
-
+    if not result: return
     new_status = result.new_chat_member.status
     old_status = result.old_chat_member.status
     chat = result.chat
@@ -496,43 +431,27 @@ async def on_my_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             await context.bot.send_message(
                 chat_id=chat.id,
-                text=(
-                    "✅ **Bot is now Admin!**\n\n"
-                    "Features active:\n"
-                    "• Auto-accept join requests\n"
-                    "• Link auto-delete\n"
-                    "• Useful Channels button"
-                ),
+                text="✅ **Bot is now Admin!**\n\nFeatures active:\n• Auto-accept join requests\n• Link auto-delete\n• Useful Channels button",
                 parse_mode="Markdown"
             )
         except Exception as e:
-            logger.warning(f"Welcome message failed: {e}")
-
+            pass
     elif new_status in ("left", "kicked"):
         remove_managed_chat(chat.id)
 
-# ==================== OWNER ROUTER ====================
-
 async def owner_router(update: Update, context: ContextTypes.DEFAULT_TYPE):
     step = context.user_data.get("admin_step")
-    if step == "ad_link":
-        return await admin_ad_link_received(update, context)
-    if step == "ad_desc":
-        return await admin_ad_desc_received(update, context)
-
-    if get_setting("broadcast_on") == "1":
-        return await handle_broadcast(update, context)
+    if step == "ad_link": return await admin_ad_link_received(update, context)
+    if step == "ad_desc": return await admin_ad_desc_received(update, context)
+    if get_setting("broadcast_on") == "1": return await handle_broadcast(update, context)
 
 # ==================== MAIN ====================
 
 def main():
-    if not BOT_TOKEN:
-        raise RuntimeError("BOT_TOKEN environment variable is not set!")
-    if OWNER_ID == 0:
-        raise RuntimeError("OWNER_ID environment variable is not set!")
+    if not BOT_TOKEN or OWNER_ID == 0:
+        raise RuntimeError("BOT_TOKEN or OWNER_ID missing!")
 
     threading.Thread(target=run_health_check, daemon=True).start()
-
     init_db()
     app = Application.builder().token(BOT_TOKEN).build()
 
@@ -560,7 +479,9 @@ def main():
 
     app.add_handler(MessageHandler(filters.ChatType.CHANNEL & ~filters.COMMAND, add_button_to_post))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.COMMAND, add_button_to_post))
-    app.add_handler(MessageHandler(filters.ChatType.GROUPS & (filters.TEXT | filters.CAPTION) & ~filters.COMMAND, delete_links))
+    
+    link_filter = filters.ChatType.GROUPS & (filters.TEXT | filters.CAPTION | filters.PHOTO | filters.VIDEO | filters.Document.ALL) & ~filters.COMMAND
+    app.add_handler(MessageHandler(link_filter, delete_links))
 
     app.add_handler(MessageHandler(filters.User(OWNER_ID) & ~filters.COMMAND, owner_router))
 
