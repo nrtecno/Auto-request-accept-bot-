@@ -35,9 +35,8 @@ logger = logging.getLogger(__name__)
 
 URL_PATTERN = re.compile(r"(https?://\S+|t\.me/\S+|www\.\S+)", re.IGNORECASE)
 
-# Simple admin cache to reduce API calls
 _admin_cache = {}
-CACHE_TTL = 60  # seconds
+CACHE_TTL = 60
 
 async def is_chat_admin(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_id: int) -> bool:
     key = (chat_id, user_id)
@@ -52,7 +51,6 @@ async def is_chat_admin(context: ContextTypes.DEFAULT_TYPE, chat_id: int, user_i
         return result
     except Exception:
         return False
-
 
 # ==================== RENDER KEEP-ALIVE SERVER ====================
 class HealthCheckHandler(BaseHTTPRequestHandler):
@@ -70,7 +68,6 @@ def run_health_check():
     server = HTTPServer(("0.0.0.0", port), HealthCheckHandler)
     logger.info(f"Health check server started on port {port}")
     server.serve_forever()
-
 
 # ==================== USER SIDE ====================
 
@@ -93,12 +90,12 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
-
 async def add_to_chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
 
     try:
+        # Fixed for python-telegram-bot v22.8
         rights = ChatAdministratorRights(
             is_anonymous=False,
             can_manage_chat=True,
@@ -108,6 +105,9 @@ async def add_to_chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
             can_promote_members=False,
             can_change_info=True,
             can_invite_users=True,
+            can_post_stories=True,
+            can_edit_stories=True,
+            can_delete_stories=True,
             can_pin_messages=True,
             can_post_messages=True,
             can_edit_messages=True,
@@ -130,7 +130,6 @@ async def add_to_chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
     ]
     await query.edit_message_text(text, parse_mode="Markdown", reply_markup=InlineKeyboardMarkup(keyboard))
 
-
 async def promotion_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
@@ -141,7 +140,6 @@ async def promotion_btn(update: Update, context: ContextTypes.DEFAULT_TYPE):
             [InlineKeyboardButton(f"💬 Message @{PROMO_USERNAME}", url=f"https://t.me/{PROMO_USERNAME}")]
         ]),
     )
-
 
 async def links_block_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -171,7 +169,6 @@ async def links_block_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
-
 async def toggle_link_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
@@ -190,7 +187,6 @@ async def toggle_link_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
     new_status = "ON 🟢" if not current else "OFF 🔴"
     await query.edit_message_text(f"Links Block is now **{new_status}**.", parse_mode="Markdown")
 
-
 async def back_to_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
@@ -205,7 +201,6 @@ async def back_to_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
         reply_markup=InlineKeyboardMarkup(keyboard)
     )
 
-
 # ==================== AUTO JOIN REQUEST ACCEPT ====================
 
 async def handle_join_request(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -219,7 +214,6 @@ async def handle_join_request(update: Update, context: ContextTypes.DEFAULT_TYPE
         logger.info(f"Join request approved: user={req.from_user.id}, chat={req.chat.id}")
     except Exception as e:
         logger.error(f"Join request approve error: {e}")
-
 
 # ==================== LINK DELETION ====================
 
@@ -253,30 +247,26 @@ async def delete_links(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except Exception as e:
             logger.error(f"Delete link error: {e}")
 
-
-# ==================== ADD "MORE USEFUL CHANNELS" BUTTON ====================
+# ==================== ADD BUTTON FUNCTION ====================
 
 async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
     logger.info(f"🔔 New update detected: {update.effective_chat.type}")
     
-    # Channel posts update.channel_post mein aate hain, group messages update.message mein
     msg = update.channel_post or update.message
     if not msg:
         return
 
-    # Bot ke khud ke message par reply na kare (loop se bachne ke liye)
     if msg.from_user and msg.from_user.id == context.bot.id:
         return
 
     chat_type = update.effective_chat.type
 
-    # Group mein sirf Admin ke post par button lagayein
     if chat_type in ("group", "supergroup"):
         if msg.from_user:
             if not await is_chat_admin(context, msg.chat_id, msg.from_user.id):
                 return
         else:
-            return  # Anonymous admin ya channel message par skip karein
+            return
 
     keyboard = [[InlineKeyboardButton(
         "📢 More Useful Channels or Groups",
@@ -284,16 +274,15 @@ async def add_button_to_post(update: Update, context: ContextTypes.DEFAULT_TYPE)
     )]]
     
     try:
-        # \u200b ek invisible character hai jisse text nahi dikhega, sirf button dikhega
+        # Using \u2800 (Braille Blank) instead of \u200b to prevent "Text must be non-empty" error
         await context.bot.send_message(
             chat_id=msg.chat_id,
-            text="\u200b", 
+            text="\u2800", 
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
         logger.info(f"✅ Button successfully posted in chat {msg.chat_id}")
     except Exception as e:
         logger.error(f"❌ Button post karne mein error: {e}")
-
 
 async def show_more_channels(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -332,7 +321,6 @@ async def show_more_channels(update: Update, context: ContextTypes.DEFAULT_TYPE)
     except Exception:
         pass
 
-
 # ==================== OWNER SIDE ====================
 
 async def owner_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -347,7 +335,6 @@ async def owner_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         await update.message.reply_text(text, parse_mode="Markdown", reply_markup=InlineKeyboardMarkup(keyboard))
 
-
 async def admin_ad(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
@@ -357,12 +344,10 @@ async def admin_ad(update: Update, context: ContextTypes.DEFAULT_TYPE):
         parse_mode="Markdown",
     )
 
-
 async def admin_ad_link_received(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["ad_link"] = update.message.text.strip()
     context.user_data["admin_step"] = "ad_desc"
     await update.message.reply_text("✅ Link received. Now send a short description:")
-
 
 async def admin_ad_desc_received(update: Update, context: ContextTypes.DEFAULT_TYPE):
     desc = update.message.text.strip()
@@ -379,7 +364,6 @@ async def admin_ad_desc_received(update: Update, context: ContextTypes.DEFAULT_T
 
     add_promotion(username, final_link, desc)
     await update.message.reply_text("✅ Successfully added to the list!")
-
 
 async def admin_channels(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -402,7 +386,6 @@ async def admin_channels(update: Update, context: ContextTypes.DEFAULT_TYPE):
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
-
 async def remove_chat_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
@@ -413,7 +396,6 @@ async def remove_chat_handler(update: Update, context: ContextTypes.DEFAULT_TYPE
         logger.warning(f"Leave chat error: {e}")
     remove_managed_chat(chat_id)
     await query.edit_message_text("✅ Removed and left the chat.")
-
 
 async def admin_broadcast(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -433,13 +415,11 @@ async def admin_broadcast(update: Update, context: ContextTypes.DEFAULT_TYPE):
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
-
 async def broadcast_on(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     set_setting("broadcast_on", "1")
     await query.edit_message_text("✅ Broadcast is **ON**.\nSend your message now.\n\n/cancel to stop.", parse_mode="Markdown")
-
 
 async def broadcast_off(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
@@ -447,10 +427,8 @@ async def broadcast_off(update: Update, context: ContextTypes.DEFAULT_TYPE):
     set_setting("broadcast_on", "0")
     await query.edit_message_text("❌ Broadcast is **OFF**.")
 
-
 async def back_to_owner_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await owner_menu(update, context)
-
 
 async def handle_broadcast(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if get_setting("broadcast_on") != "1":
@@ -473,11 +451,9 @@ async def handle_broadcast(update: Update, context: ContextTypes.DEFAULT_TYPE):
             fail += 1
     await msg.reply_text(f"📣 **Broadcast Complete**\n✅ Sent: {success}\n❌ Failed: {fail}", parse_mode="Markdown")
 
-
 async def cancel_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
     await update.message.reply_text("❌ Cancelled.")
-
 
 # ==================== MY_CHAT_MEMBER ====================
 
@@ -511,7 +487,6 @@ async def on_my_chat_member(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif new_status in ("left", "kicked"):
         remove_managed_chat(chat.id)
 
-
 # ==================== OWNER ROUTER ====================
 
 async def owner_router(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -524,7 +499,6 @@ async def owner_router(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if get_setting("broadcast_on") == "1":
         return await handle_broadcast(update, context)
 
-
 # ==================== MAIN ====================
 
 def main():
@@ -533,7 +507,6 @@ def main():
     if OWNER_ID == 0:
         raise RuntimeError("OWNER_ID environment variable is not set!")
 
-    # Start the dummy web server for Render Health Check
     threading.Thread(target=run_health_check, daemon=True).start()
 
     init_db()
@@ -564,14 +537,8 @@ def main():
     app.add_handler(ChatJoinRequestHandler(handle_join_request))
     app.add_handler(ChatMemberHandler(on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER))
 
-    # ==========================================
-    # CORRECTED: Channel and Group Handlers
-    # ==========================================
-    
-    # 1. Channel Posts ke liye MessageHandler (ChannelPostHandler nahi hai v22 mein)
+    # Channel and Group Handlers
     app.add_handler(MessageHandler(filters.ChatType.CHANNEL & ~filters.COMMAND, add_button_to_post))
-
-    # 2. Group Messages ke liye
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & ~filters.COMMAND, add_button_to_post))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & (filters.TEXT | filters.CAPTION) & ~filters.COMMAND, delete_links))
 
@@ -583,7 +550,6 @@ def main():
         drop_pending_updates=True,
         allowed_updates=Update.ALL_TYPES,
     )
-
 
 if __name__ == "__main__":
     main()
